@@ -128,9 +128,9 @@ describe("splitInstalments", () => {
 
   it.effect("puts the whole remainder on the first instalment", () =>
     Effect.gen(function* () {
-      const [first, ...rest] = yield* splitInstalments(yield* money(1006), 5);
-      assert.strictEqual(first, 206);
-      assert.deepStrictEqual(rest, [200, 200, 200, 200]);
+      const [first, ...rest] = yield* splitInstalments(yield* money(1009), 5);
+      assert.strictEqual(first, 205);
+      assert.deepStrictEqual(rest, [201, 201, 201, 201]);
     }),
   );
 
