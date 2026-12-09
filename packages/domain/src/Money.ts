@@ -65,7 +65,9 @@ export const addVat = Effect.fnUntraced(function* (
   ratePercent: number,
 ): Effect.fn.Return<Money, InvalidVatRate | InvalidMoney> {
   const rate = yield* decodeRatePercent(ratePercent).pipe(
-    Effect.mapError((error) => new InvalidVatRate({ input: String(ratePercent), message: error.message })),
+    Effect.mapError(
+      (error) => new InvalidVatRate({ input: String(ratePercent), message: error.message }),
+    ),
   );
   const hundredths = Math.round(rate * HUNDREDTHS_PER_PERCENT);
   if (Math.abs(rate * HUNDREDTHS_PER_PERCENT - hundredths) > RATE_EPSILON) {

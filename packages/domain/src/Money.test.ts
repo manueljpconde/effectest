@@ -20,13 +20,18 @@ describe("Money schema", () => {
     }),
   );
 
-  it.effect.each([0.5, 1.5, 19.99, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
-    "rejects the non-integer amount %d",
-    (cents) =>
-      Effect.gen(function* () {
-        const error = yield* parseMoney(cents).pipe(Effect.flip);
-        assert.strictEqual(error._tag, "InvalidMoney");
-      }),
+  it.effect.each([
+    0.5,
+    1.5,
+    19.99,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+  ])("rejects the non-integer amount %d", (cents) =>
+    Effect.gen(function* () {
+      const error = yield* parseMoney(cents).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "InvalidMoney");
+    }),
   );
 
   it.effect.each([["10"], [null], [undefined], [{ cents: 10 }]])(
