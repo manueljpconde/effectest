@@ -10,9 +10,7 @@ import { Effect, Schema } from "effect";
  * An amount of money in whole cents. Only non-negative safe integers are valid,
  * so negative and fractional amounts are rejected when a value is decoded.
  */
-export const Money = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
-  Schema.brand("Money"),
-);
+export const Money = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(Schema.brand("Money"));
 export type Money = typeof Money.Type;
 
 /** The amount is not a non-negative integer number of cents, or a result left the safe range. */
@@ -22,7 +20,7 @@ export class InvalidMoney extends Schema.TaggedError<InvalidMoney>()("InvalidMon
 
 /** The VAT rate is not a non-negative percentage with at most two decimals. */
 export class InvalidVatRate extends Schema.TaggedError<InvalidVatRate>()("InvalidVatRate", {
-  ratePercent: Schema.Number,
+  input: Schema.String,
   message: Schema.String,
 }) {}
 
@@ -30,7 +28,7 @@ export class InvalidVatRate extends Schema.TaggedError<InvalidVatRate>()("Invali
 export class InvalidInstalmentCount extends Schema.TaggedError<InvalidInstalmentCount>()(
   "InvalidInstalmentCount",
   {
-    parts: Schema.Number,
+    input: Schema.String,
     message: Schema.String,
   },
 ) {}
@@ -47,10 +45,12 @@ const decodeRatePercent = Schema.decodeUnknownEffect(RatePercent);
 const InstalmentCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const decodeInstalmentCount = Schema.decodeUnknownEffect(InstalmentCount);
 
-/** One percent expressed in hundredths of a percent, the finest rate `addVat` accepts. */
+/** Hundredths of a percent in one percent: the finest rate `addVat` accepts. */
 const HUNDREDTHS_PER_PERCENT = 100;
 /** 100% in hundredths of a percent. */
 const FULL_RATE = 10_000;
+/** Tolerance for the floating-point error of a rate such as 7.7 times 100. */
+const RATE_EPSILON = 1e-6;
 
 /**
  * Add VAT to an amount. The VAT is `amount * ratePercent / 100`, rounded half-up
@@ -60,37 +60,30 @@ const FULL_RATE = 10_000;
  * example `20`, `5.5` or `7.7`). The calculation is done on integers, so ties
  * are rounded exactly.
  */
-export const addVat = (
+export const addVat = Effect.fnUntraced(function* (
   amount: Money,
   ratePercent: number,
-): Effect.Effect<Money, InvalidVatRate | InvalidMoney> =>
-  decodeRatePercent(ratePercent).pipe(
-    Effect.mapError(
-      (error) => new InvalidVatRate({ ratePercent, message: error.message }),
-    ),
-    Effect.flatMap((rate) => {
-      const hundredths = Math.round(rate * HUNDREDTHS_PER_PERCENT);
-      if (Math.abs(rate * HUNDREDTHS_PER_PERCENT - hundredths) > 1e-6) {
-        return Effect.fail(
-          new InvalidVatRate({
-            ratePercent,
-            message: "The VAT rate must have at most two decimals",
-          }),
-        );
-      }
-      // vat = amount * hundredths / FULL_RATE, rounded half-up:
-      // floor((2 * amount * hundredths + FULL_RATE) / (2 * FULL_RATE)).
-      const numerator = 2 * amount * hundredths + FULL_RATE;
-      if (!Number.isSafeInteger(numerator)) {
-        return Effect.fail(
-          new InvalidMoney({ message: "The VAT result exceeds the safe integer range" }),
-        );
-      }
-      const divisor = 2 * FULL_RATE;
-      const vat = (numerator - (numerator % divisor)) / divisor;
-      return parseMoney(amount + vat);
-    }),
+): Effect.fn.Return<Money, InvalidVatRate | InvalidMoney> {
+  const rate = yield* decodeRatePercent(ratePercent).pipe(
+    Effect.mapError((error) => new InvalidVatRate({ input: String(ratePercent), message: error.message })),
   );
+  const hundredths = Math.round(rate * HUNDREDTHS_PER_PERCENT);
+  if (Math.abs(rate * HUNDREDTHS_PER_PERCENT - hundredths) > RATE_EPSILON) {
+    return yield* new InvalidVatRate({
+      input: String(ratePercent),
+      message: "The VAT rate must have at most two decimals",
+    });
+  }
+  // vat = amount * hundredths / FULL_RATE, rounded half-up:
+  // floor((2 * amount * hundredths + FULL_RATE) / (2 * FULL_RATE)).
+  const numerator = 2 * amount * hundredths + FULL_RATE;
+  if (!Number.isSafeInteger(numerator)) {
+    return yield* new InvalidMoney({ message: "The VAT result exceeds the safe integer range" });
+  }
+  const divisor = 2 * FULL_RATE;
+  const vat = (numerator - (numerator % divisor)) / divisor;
+  return yield* parseMoney(amount + vat);
+});
 
 /**
  * Split an amount into `parts` instalments that sum exactly to the amount.
@@ -99,15 +92,19 @@ export const addVat = (
  * added to the first one. With more parts than cents the later instalments are
  * zero.
  */
-export const splitInstalments = (
+export const splitInstalments = Effect.fnUntraced(function* (
   amount: Money,
   parts: number,
-): Effect.Effect<ReadonlyArray<Money>, InvalidInstalmentCount | InvalidMoney> =>
-  decodeInstalmentCount(parts).pipe(
-    Effect.mapError((error) => new InvalidInstalmentCount({ parts, message: error.message })),
-    Effect.flatMap((count) => {
-      const remainder = amount % count;
-      const base = (amount - remainder) / count;
-      return Effect.forEach(Array.from({ length: count }, (_, index) => base + (index === 0 ? remainder : 0)), parseMoney);
-    }),
+): Effect.fn.Return<ReadonlyArray<Money>, InvalidInstalmentCount | InvalidMoney> {
+  const count = yield* decodeInstalmentCount(parts).pipe(
+    Effect.mapError(
+      (error) => new InvalidInstalmentCount({ input: String(parts), message: error.message }),
+    ),
   );
+  const remainder = amount % count;
+  const base = (amount - remainder) / count;
+  const instalments = Array.from({ length: count }, (_, index) =>
+    index === 0 ? base + remainder : base,
+  );
+  return yield* Effect.forEach(instalments, parseMoney);
+});
