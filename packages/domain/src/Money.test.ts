@@ -4,6 +4,8 @@ import { addVat, applyDiscount, parseMoney, splitInstalments } from "./Money.ts"
 
 const money = (cents: number) => parseMoney(cents);
 const total = (parts: ReadonlyArray<number>) => parts.reduce((sum, part) => sum + part, 0);
+/** The `input` an error carries, or `undefined` when it has none. */
+const inputOf = (error: object) => ("input" in error ? error.input : undefined);
 
 describe("Money schema", () => {
   it.effect.each([0, 1, 99, 1999, Number.MAX_SAFE_INTEGER])("accepts %d cents", (cents) =>
@@ -167,7 +169,7 @@ describe("applyDiscount", () => {
       Effect.gen(function* () {
         const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
         assert.strictEqual(error._tag, "InvalidDiscountRate");
-        assert.strictEqual(error.input, String(rate));
+        assert.strictEqual(inputOf(error), String(rate));
         assert.isTrue(error.message.length > 0);
       }),
   );
@@ -176,7 +178,7 @@ describe("applyDiscount", () => {
     Effect.gen(function* () {
       const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
       assert.strictEqual(error._tag, "InvalidDiscountRate");
-      assert.strictEqual(error.input, String(rate));
+      assert.strictEqual(inputOf(error), String(rate));
       assert.isTrue(error.message.length > 0);
     }),
   );
@@ -185,7 +187,7 @@ describe("applyDiscount", () => {
     Effect.gen(function* () {
       const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
       assert.strictEqual(error._tag, "InvalidDiscountRate");
-      assert.strictEqual(error.input, String(rate));
+      assert.strictEqual(inputOf(error), String(rate));
       assert.isTrue(error.message.length > 0);
     }),
   );
