@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { addVat, parseMoney, splitInstalments } from "./Money.ts";
+import { addVat, applyDiscount, parseMoney, splitInstalments } from "./Money.ts";
 
 const money = (cents: number) => parseMoney(cents);
 const total = (parts: ReadonlyArray<number>) => parts.reduce((sum, part) => sum + part, 0);
+/** The `input` an error carries, or `undefined` when it has none. */
+const inputOf = (error: object) => ("input" in error ? error.input : undefined);
 
 describe("Money schema", () => {
   it.effect.each([0, 1, 99, 1999, Number.MAX_SAFE_INTEGER])("accepts %d cents", (cents) =>
@@ -116,6 +118,97 @@ describe("addVat", () => {
   );
 });
 
+describe("applyDiscount", () => {
+  it.effect.each([
+    { cents: 1000, rate: 0, expected: 1000 },
+    { cents: 1, rate: 0, expected: 1 },
+    { cents: 0, rate: 0, expected: 0 },
+    { cents: 1000, rate: 100, expected: 0 },
+    { cents: 1, rate: 100, expected: 0 },
+    { cents: 0, rate: 100, expected: 0 },
+  ])("applies $rate% to $cents cents: $expected", ({ cents, rate, expected }) =>
+    Effect.gen(function* () {
+      const net = yield* applyDiscount(yield* money(cents), rate);
+      assert.strictEqual(net, expected);
+    }),
+  );
+
+  it.effect.each([
+    { cents: 5, rate: 10, expected: 4 },
+    { cents: 15, rate: 10, expected: 13 },
+    { cents: 1, rate: 50, expected: 0 },
+    { cents: 4, rate: 12.5, expected: 3 },
+    { cents: 25, rate: 50, expected: 12 },
+  ])(
+    "rounds the discount of $cents cents at $rate% up on a tie: $expected",
+    ({ cents, rate, expected }) =>
+      Effect.gen(function* () {
+        const net = yield* applyDiscount(yield* money(cents), rate);
+        assert.strictEqual(net, expected);
+      }),
+  );
+
+  it.effect.each([
+    { cents: 1000, rate: 10, expected: 900 },
+    { cents: 1000, rate: 12.5, expected: 875 },
+    { cents: 1000, rate: 33.33, expected: 667 },
+    { cents: 1999, rate: 7.7, expected: 1845 },
+    { cents: 10_000, rate: 0.01, expected: 9999 },
+  ])(
+    "applies the two-decimal rate $rate% to $cents cents: $expected",
+    ({ cents, rate, expected }) =>
+      Effect.gen(function* () {
+        const net = yield* applyDiscount(yield* money(cents), rate);
+        assert.strictEqual(net, expected);
+      }),
+  );
+
+  it.effect.each([5.555, 12.345, 0.001, 33.333])(
+    "refuses the rate %d with three decimals",
+    (rate) =>
+      Effect.gen(function* () {
+        const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
+        assert.strictEqual(error._tag, "InvalidDiscountRate");
+        assert.strictEqual(inputOf(error), String(rate));
+        assert.isTrue(error.message.length > 0);
+      }),
+  );
+
+  it.effect.each([-1, -0.01, -100])("refuses the negative rate %d", (rate) =>
+    Effect.gen(function* () {
+      const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "InvalidDiscountRate");
+      assert.strictEqual(inputOf(error), String(rate));
+      assert.isTrue(error.message.length > 0);
+    }),
+  );
+
+  it.effect.each([100.01, 101, 1000])("refuses the rate %d above 100", (rate) =>
+    Effect.gen(function* () {
+      const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "InvalidDiscountRate");
+      assert.strictEqual(inputOf(error), String(rate));
+      assert.isTrue(error.message.length > 0);
+    }),
+  );
+
+  it.effect.each([Number.NaN, Number.POSITIVE_INFINITY])("refuses the non-finite rate %d", (rate) =>
+    Effect.gen(function* () {
+      const error = yield* applyDiscount(yield* money(1000), rate).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "InvalidDiscountRate");
+    }),
+  );
+
+  it.effect("fails with a typed error when the intermediate leaves the safe integer range", () =>
+    Effect.gen(function* () {
+      const error = yield* applyDiscount(yield* money(Number.MAX_SAFE_INTEGER), 20).pipe(
+        Effect.flip,
+      );
+      assert.strictEqual(error._tag, "InvalidMoney");
+    }),
+  );
+});
+
 describe("splitInstalments", () => {
   it.effect.each([
     { cents: 100, parts: 4, expected: [25, 25, 25, 25] },
@@ -203,6 +296,7 @@ describe("API shape", () => {
       const results: ReadonlyArray<unknown> = [
         parseMoney(100),
         addVat(amount, 20),
+        applyDiscount(amount, 20),
         splitInstalments(amount, 3),
       ];
       assert.isTrue(results.every((result) => !(result instanceof Promise)));

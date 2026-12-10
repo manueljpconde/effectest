@@ -24,6 +24,15 @@ export class InvalidVatRate extends Schema.TaggedError<InvalidVatRate>()("Invali
   message: Schema.String,
 }) {}
 
+/** The discount rate is not a percentage from 0 to 100 with at most two decimals. */
+export class InvalidDiscountRate extends Schema.TaggedError<InvalidDiscountRate>()(
+  "InvalidDiscountRate",
+  {
+    input: Schema.String,
+    message: Schema.String,
+  },
+) {}
+
 /** The number of instalments is not a positive integer. */
 export class InvalidInstalmentCount extends Schema.TaggedError<InvalidInstalmentCount>()(
   "InvalidInstalmentCount",
@@ -41,6 +50,9 @@ export const parseMoney = (input: unknown): Effect.Effect<Money, InvalidMoney> =
 
 const RatePercent = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const decodeRatePercent = Schema.decodeUnknownEffect(RatePercent);
+
+const DiscountPercent = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }));
+const decodeDiscountPercent = Schema.decodeUnknownEffect(DiscountPercent);
 
 const InstalmentCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const decodeInstalmentCount = Schema.decodeUnknownEffect(InstalmentCount);
@@ -85,6 +97,43 @@ export const addVat = Effect.fnUntraced(function* (
   const divisor = 2 * FULL_RATE;
   const vat = (numerator - (numerator % divisor)) / divisor;
   return yield* parseMoney(amount + vat);
+});
+
+/**
+ * Apply a percentage discount to an amount. The discount is
+ * `amount * discountPercent / 100`, rounded half-up to the nearest cent, and the
+ * result is the amount minus that discount.
+ *
+ * `discountPercent` is a percentage from 0 to 100 inclusive with at most two
+ * decimals (for example `10`, `12.5` or `33.33`). The calculation is done on
+ * integers, so ties are rounded exactly.
+ */
+export const applyDiscount = Effect.fnUntraced(function* (
+  amount: Money,
+  discountPercent: number,
+): Effect.fn.Return<Money, InvalidDiscountRate | InvalidMoney> {
+  const rate = yield* decodeDiscountPercent(discountPercent).pipe(
+    Effect.mapError(
+      (error) =>
+        new InvalidDiscountRate({ input: String(discountPercent), message: error.message }),
+    ),
+  );
+  const hundredths = Math.round(rate * HUNDREDTHS_PER_PERCENT);
+  if (Math.abs(rate * HUNDREDTHS_PER_PERCENT - hundredths) > RATE_EPSILON) {
+    return yield* new InvalidDiscountRate({
+      input: String(discountPercent),
+      message: "The discount rate must have at most two decimals",
+    });
+  }
+  // discount = amount * hundredths / FULL_RATE, rounded half-up:
+  // floor((2 * amount * hundredths + FULL_RATE) / (2 * FULL_RATE)).
+  const numerator = 2 * amount * hundredths + FULL_RATE;
+  if (!Number.isSafeInteger(numerator)) {
+    return yield* new InvalidMoney({ message: "The discount exceeds the safe integer range" });
+  }
+  const divisor = 2 * FULL_RATE;
+  const discount = (numerator - (numerator % divisor)) / divisor;
+  return yield* parseMoney(amount - discount);
 });
 
 /**
