@@ -1,0 +1,29 @@
+/**
+ * The HTTP server of the API: the routes served by Node on `PORT`.
+ */
+import { NodeHttpServer } from "@effect/platform-node";
+import { Config, Effect, Layer } from "effect";
+import { HttpRouter } from "effect/http";
+import { createServer } from "node:http";
+import { Database, PgLive } from "./Database.ts";
+import { HealthRoutes } from "./Health.ts";
+
+/** The port used when `PORT` is not set. */
+const DEFAULT_PORT = 8080;
+
+const NodeServerLive = Layer.unwrap(
+  Effect.gen(function* () {
+    const port = yield* Config.Port("PORT").pipe(Config.withDefault(DEFAULT_PORT));
+    return NodeHttpServer.layer(createServer, { port });
+  }),
+);
+
+/**
+ * The running server. It starts even when Postgres is down, so that
+ * `GET /health` can answer 503: the connection is only used per request.
+ */
+export const ServerLive = HttpRouter.serve(HealthRoutes).pipe(
+  Layer.provide(NodeServerLive),
+  Layer.provide(Database.layer),
+  Layer.provide(PgLive),
+);
