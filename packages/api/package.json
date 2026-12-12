@@ -1,0 +1,19 @@
+{
+  "name": "@effectest/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "migrate": "node src/migrate.ts",
+    "reset": "node src/reset.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.1.7",
+    "@effect/sql-pg": "4.1.7",
+    "effect": "4.1.7"
+  }
+}
