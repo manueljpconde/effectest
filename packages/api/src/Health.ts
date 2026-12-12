@@ -13,8 +13,8 @@ const PING_TIMEOUT = "5 seconds";
  * does not (the query fails, the connection is refused or it takes too long).
  * The query runs on every request, so the answer follows the database.
  */
-export const HealthRoutes = HttpRouter.use((router) =>
-  Effect.gen(function* () {
+export const HealthRoutes = HttpRouter.use(
+  Effect.fn(function* (router) {
     const database = yield* Database;
     const health = database.ping.pipe(
       Effect.timeout(PING_TIMEOUT),
