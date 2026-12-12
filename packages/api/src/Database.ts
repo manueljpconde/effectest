@@ -30,13 +30,15 @@ export class DatabaseDown extends Schema.TaggedError<DatabaseDown>()("DatabaseDo
   message: Schema.String,
 }) {}
 
-export class Database extends Context.Service<
-  Database,
-  {
-    /** Succeeds when `SELECT 1` works through the SQL client. */
-    readonly ping: Effect.Effect<void, DatabaseDown>;
-  }
->()("effectest/api/Database") {
+/** What the endpoints may ask of the database. */
+export interface DatabaseService {
+  /** Succeeds when `SELECT 1` works through the SQL client. */
+  readonly ping: Effect.Effect<void, DatabaseDown>;
+}
+
+export class Database extends Context.Service<Database, DatabaseService>()(
+  "effectest/api/Database",
+) {
   static readonly layer = Layer.effect(
     Database,
     Effect.gen(function* () {
