@@ -1,7 +1,7 @@
 /**
  * Entry point of the API server: `node src/main.ts`.
  */
-import { NodeRuntime } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Layer } from "effect";
 import { ServerLive } from "./Server.ts";
 

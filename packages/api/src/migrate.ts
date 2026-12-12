@@ -2,7 +2,7 @@
  * Applies the pending migrations: `node src/migrate.ts`. It is safe to run
  * again: migrations already recorded in the control table are not re-applied.
  */
-import { NodeRuntime } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Effect } from "effect";
 import { PgLive } from "./Database.ts";
 import { migrate } from "./Migrations.ts";

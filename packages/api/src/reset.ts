@@ -3,7 +3,7 @@
  * `node src/reset.ts`. There are no application tables yet, so it does nothing
  * and ends successfully.
  */
-import { NodeRuntime } from "@effect/platform-node";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Effect } from "effect";
 
 NodeRuntime.runMain(Effect.void);

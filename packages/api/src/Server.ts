@@ -1,7 +1,7 @@
 /**
  * The HTTP server of the API: the routes served by Node on `PORT`.
  */
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Config, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { createServer } from "node:http";

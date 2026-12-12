@@ -19,7 +19,7 @@ export const HealthRoutes = HttpRouter.use((router) =>
     const health = database.ping.pipe(
       Effect.timeout(PING_TIMEOUT),
       Effect.as(HttpServerResponse.text("ok")),
-      Effect.catch(() => Effect.succeed(HttpServerResponse.text("unavailable", { status: 503 }))),
+      Effect.orElseSucceed(() => HttpServerResponse.text("unavailable", { status: 503 })),
     );
     yield* router.add("GET", "/health", health);
   }),
