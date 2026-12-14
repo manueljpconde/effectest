@@ -98,8 +98,9 @@ is Promise-based and nothing is run inside the module.
   ```
 
   For the owner's example (`net = 10`, `hundredths = 2300`): `numerator = 2 * 10 * 2300 + 10000 = 56000`,
-  `divisor = 20000`, and `lineVat = (56000 - 16000) / 20000 = 2` cents. (Rounding the total instead would give
-  `(2 * 30 * 2300 + 10000) % 20000`, yielding 7 cents; see section 5.)
+  `divisor = 20000`, and `lineVat = (56000 - 16000) / 20000 = 2` cents. (Rounding the total instead — `net = 30`, so
+  `numerator = 2 * 30 * 2300 + 10000 = 148000` — gives `(148000 - (148000 % 20000)) / 20000 = 7` cents; see
+  section 5.)
 
 - **Decision**: a result that leaves the safe integer range fails with `InvalidMoney`, mirroring `addVat`.
 
@@ -155,8 +156,9 @@ is Promise-based and nothing is run inside the module.
      is `2` cents.
   3. **The two methods differ**: the owner's example is asserted against the wrong method, so an implementation that
      rounded the total would fail. The test states that the sum of the net amounts is `30` cents, and that the VAT of
-     that total computed as `roundHalfUp(30 * 23 / 100)` is `7` cents, which is not `6`; the expected invoice VAT total
-     is therefore `6`, not `7`.
+     that total on the wrong method — the same integer half-up scheme of section 3.4 applied to the net total,
+     `numerator = 2 * 30 * 2300 + 10000 = 148000`, so `(numerator - numerator % 20000) / 20000 = 7` — is `7` cents,
+     which is not `6`; the expected invoice VAT total is therefore `6`, not `7`.
   4. **The API never subtracts**: a test at the API boundary (in `packages/api`, using the same in-memory HTTP
      technique as the existing `Health.test.ts`) posts the three lines and asserts the response carries
      `vatTotalCents: 6` and three `vatCents` of `2`, verifying the API reports the domain's values verbatim.
