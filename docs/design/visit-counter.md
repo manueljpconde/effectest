@@ -45,27 +45,35 @@ to it and no figure in this feature is a money amount.
   atomic statement (AC2.6). One row per visit is rejected because it would store per-visit data the request does not
   ask for and would turn "the total" into a `COUNT(*)` rather than a persisted counter value.
 
-- **Decision**: the migration `1_visits` in `packages/api/src/Migrations.ts` creates the table and seeds its single
-  row, so the counter's "no visits yet" state (0) exists before the first call (assumption A1, AC2.2):
+- **Decision**: the migration `1_visits` in `packages/api/src/Migrations.ts` creates the table and seeds no row. The
+  counter's "no visits yet" state (0) is an empty table (no row); the singleton row is created by the first increment
+  (section 3), not by the migration (assumption A1, AC2.2):
 
   ```sql
   CREATE TABLE visits (
     id    integer PRIMARY KEY CHECK (id = 1),
     total bigint  NOT NULL DEFAULT 0 CHECK (total >= 0)
   );
-  INSERT INTO visits (id, total) VALUES (1, 0);
   ```
 
   - `id` is the fixed key of the singleton row: the `PRIMARY KEY` and the `CHECK (id = 1)` together admit exactly one
-    row, the row the counter lives in.
-  - `total` is the persisted counter, a non-negative `bigint` (the request sets no upper limit; see Q8). It defaults to
-    0, so before any visit the total recoverable from the table alone is 0 (AC1.2, A1).
+    row, the row the counter lives in. The row does not exist until the first increment creates it.
+  - `total` is the persisted counter, a non-negative `bigint` (the request sets no upper limit; see Q8). The empty
+    table (no row) is the "no visits yet" state, total 0, recoverable from the table alone (AC1.2, A1); the first
+    increment creates the row with total 1 (section 3).
   - The migration runs through the existing migration mechanism, so it is created once and running `migrate.ts` twice
-    in a row fails neither time (AC1.4). The seed is part of the migration so the singleton row exists regardless of
-    whether the function or the test was the first to touch the database.
+    in a row fails neither time (AC1.4). There is no seed, so a reset can never leave a stale row behind.
 
-- **Decision** (answers discovery Q7, adopts assumption A5): `visits` is an application table. `reset.ts` deletes its
-  data and keeps the table, so a reset brings the counter back to 0. It does not survive a reset.
+- **Verified**: `packages/api/src/reset.ts` is a skeleton whose documented contract is "deletes the data of the
+  application tables and keeps the schema"; it currently does nothing (`Effect.void`) because there are no application
+  tables yet.
+
+- **Decision** (answers discovery Q7, adopts assumption A5): `visits` is an application table, so `reset.ts` deletes
+  its data (the singleton row) and keeps the table. The build item completes `reset.ts` to delete the `visits` row —
+  the first application table — so its documented contract holds. After a reset the table is empty again (no row), and
+  the next increment recreates the singleton row at 1 (section 3), so the counter returns to 0 and does not survive a
+  reset. The build item implements this in `packages/api/src/reset.ts` (delete the `visits` data) together with the
+  upsert increment in `packages/api/src/Visits.ts`; no reset-specific state is kept anywhere else.
 
 ## 3. The increment function
 
@@ -107,21 +115,26 @@ to it and no figure in this feature is a money amount.
   }
   ```
 
-- **Decision**: the increment is one atomic SQL statement — increment the singleton row and return the new total:
+- **Decision**: the increment is one atomic SQL statement — create the singleton row on first use, or increment it, and
+  return the new total:
 
   ```sql
-  UPDATE visits SET total = total + 1 WHERE id = 1 RETURNING total
+  INSERT INTO visits (id, total) VALUES (1, 1)
+  ON CONFLICT (id) DO UPDATE SET total = visits.total + 1
+  RETURNING total
   ```
 
-  - Atomicity: the single `UPDATE ... RETURNING` is one statement, so two concurrent calls serialize on the row and
-    both are counted; on an empty counter the two returned totals are 1 and 2 in some order (assumption A2, AC2.6).
-    There is no separate read-after-write step whose gap a concurrent call could slip into.
-  - Return value: the function returns the returned `total` as a plain non-negative whole number (`number`), exactly
-    the persisted total after the increment (AC2.1, AC2.4). On the seeded empty counter the first call returns 1 and
-    the second returns 2 (AC2.2, AC2.3).
-  - Error channel: when the statement cannot be persisted (the database is unreachable or refuses the update) the
-    function fails with `VisitsIncrementError`, never a total that was not stored (assumption A3, AC2.5). The SQL
-    failure's message is carried in the tagged error, mirroring `DatabaseDown` in `Database.ts`.
+  - Atomicity: the single `INSERT ... ON CONFLICT ... RETURNING` is one statement, so two concurrent calls serialize on
+    the singleton row and both are counted; on an empty table the two returned totals are 1 and 2 in some order
+    (assumption A2, AC2.6). There is no separate read-after-write step whose gap a concurrent call could slip into.
+  - Return value: the statement always returns the singleton row, so the function returns its `total` as a plain
+    non-negative whole number (`number`), exactly the persisted total after the increment (AC2.1, AC2.4). On an empty
+    table (no row) the first call returns 1 and the second returns 2 (AC2.2, AC2.3).
+  - Error channel: the statement either returns the persisted row or fails. When it fails (the database is unreachable
+    or refuses the write) the function fails with `VisitsIncrementError`, never a total that was not stored (assumption
+    A3, AC2.5). Because the upsert returns a row on every success, there is no "succeeds but returns no row" case, so no
+    path yields a total the statement did not return. The SQL failure's message is carried in the tagged error,
+    mirroring `DatabaseDown` in `Database.ts`.
 
 - **Decision** (answers discovery Q3): the returned total is a plain integer, not a money type and not bounded by any
   business limit; it is a count. The `bigint` column is Postgres's natural range, and the function decodes the returned
@@ -144,7 +157,8 @@ to it and no figure in this feature is a money amount.
     `@effect/platform-node`, and `Database.ts` uses `@effect/sql-pg`). The `visits` migration (`1_visits`), the `Visits`
     service and its `increment` function, and the integration test all live here, next to the `SqlClient` they depend
     on. `Visits` uses only `effect` and `effect/sql` (`SqlClient`); the `@effect/sql-pg` connection stays in
-    `Database.ts`'s `PgLive`.
+    `Database.ts`'s `PgLive`. The `reset.ts` change (delete the `visits` data, section 2) also lives here, beside the
+    other application tables' reset steps.
   - `client-core` and `web` (not present in the repository): unchanged. The counter is a function only, with no HTTP
     endpoint, client or screen (Q1), so neither package is involved.
 
@@ -173,9 +187,9 @@ to it and no figure in this feature is a money amount.
 
 - **Decision**: the test then calls the increment function twice and asserts, with `@effect/vitest`'s `assert`, that
   the second call returns exactly the integer literal `2` (AC3.3, AC3.6) — never a floating-point or derived figure.
-  Because it starts from a fresh database with a seeded counter of 0 and runs against a real Postgres (not a mock or an
-  in-memory stand-in, AC3.1), it passes on its own and again on a fresh database, with no dependence on data another
-  test or run left behind (AC3.4).
+  Because it starts from a fresh empty database (no `visits` row; the first call creates the singleton row at 1) and
+  runs against a real Postgres (not a mock or an in-memory stand-in, AC3.1), it passes on its own and again on a fresh
+  database, with no dependence on data another test or run left behind (AC3.4).
 
 ## 6. Decisions that close discovery questions
 
@@ -190,8 +204,9 @@ to it and no figure in this feature is a money amount.
   migration on its own database, which also proves the migration.
 - **Q6 (connection in the test)** — resolved in section 5: the test reads its database URL with `inject("databaseUrl")`
   and builds its own `PgClient`/`SqlClient` layer; the function only requires `SqlClient` from its context.
-- **Q7 (reset)** — resolved in section 2: `visits` is an application table; a reset brings the counter back to 0 and it
-  does not survive (assumption A5). The owner can overturn this.
+- **Q7 (reset)** — resolved in section 2: `visits` is an application table; a reset deletes the singleton row and the
+  next increment recreates it at 1, so the counter returns to 0 and does not survive (assumption A5). The owner can
+  overturn this.
 - **Q8 (size and overflow)** — no upper limit is specified and none is invented: the column is `bigint` and the
   function returns a JavaScript `number`. The request's silence is kept, not filled.
 - **Q9 (scope of `packages/domain`)** — confirmed in section 4: the counter has no business rule, so the build item
@@ -213,7 +228,7 @@ locations and answers the questions) is met by sections 2, 3, 4, 5 and 6 of this
   once and fails neither time.
 - **AC2.1**: a function exists that increments the counter by exactly one and returns the total after the increment, as
   a whole number.
-- **AC2.2**: on an empty counter (no visit yet) the first call returns 1.
+- **AC2.2**: on an empty `visits` table (no row yet, no visit yet) the first call returns 1.
 - **AC2.3**: two successive calls return consecutive totals; the second is the first plus one.
 - **AC2.4**: the returned total is the persisted total: reading the table after the call gives the same number.
 - **AC2.5**: when the increment cannot be persisted, the function reports a failure; it does not return a total that was
@@ -228,6 +243,25 @@ locations and answers the questions) is met by sections 2, 3, 4, 5 and 6 of this
 - **AC3.5**: the test is part of the proof the build item's plan names, so a failing counter fails the proof.
 - **AC3.6**: the expected total is written as the integer literal `2`, never computed with floating point.
 - **AC4.3**: nothing in the build item adds an HTTP endpoint, a client or a screen.
+
+**How AC1.3, AC2.4, AC2.5 and AC2.6 are judged.** The request's only test requirement is R3, and its integration test
+(AC3.1 to AC3.6) is the single executed test this design specifies. The four criteria below are judged by review of the
+build implementation against this design, each against the named guarantee, not by a new test:
+
+- **AC1.3 (survives a restart)**: by review. The total's only source is the `visits` row in Postgres; this design
+  prescribes no process-memory, file or cache copy of the total, so a new process on the same database reads the same
+  row. The build reviewer checks the implementation introduces no in-process source of the total.
+- **AC2.4 (returned total is the persisted total)**: by review. The `RETURNING total` is the value the same atomic
+  statement persisted, and the function returns that value unchanged. The build reviewer checks the function returns
+  the `RETURNING` value and computes no other number. (The integration test's assertion that the second call returns 2
+  is consistent evidence, but the criterion's guarantee is the SQL itself.)
+- **AC2.5 (failure reported, no non-stored total)**: by review. A statement that fails is mapped to
+  `VisitsIncrementError`; the upsert returns a row on every success, so there is no "succeeds but returns no row" case,
+  and no code path fabricates a total the statement did not return. The build reviewer checks the error channel.
+- **AC2.6 (concurrent calls both counted)**: by review. The increment is one atomic `INSERT ... ON CONFLICT ...`
+  statement on the singleton row, so concurrent calls serialize on the row and both are counted. The build reviewer
+  checks the increment stays a single statement (no separate read-then-write). The R3 test is sequential and is not
+  required to exercise concurrency.
 
 **AC4.2 is a scope guard, not a behaviour criterion.** AC4.2 states that the build item changes no part of
 `packages/domain` unless this design and the owner explicitly say so. This design says so: the counter has no domain
