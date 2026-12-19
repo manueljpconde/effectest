@@ -5,7 +5,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-/** The statement that persists a visit did not succeed: the database is unreachable or refused the write. */
+/** The statement that persists a visit failed: the database is unreachable or refused it. */
 export class VisitsIncrementError extends Schema.TaggedError<VisitsIncrementError>()(
   "VisitsIncrementError",
   { message: Schema.String },
@@ -31,7 +31,7 @@ export class Visits extends Context.Service<Visits, VisitsService>()("effectest/
         ON CONFLICT (id) DO UPDATE SET total = visits.total + 1
         RETURNING total
       `.pipe(
-        Effect.mapError(() => new VisitsIncrementError({ message: "the visit could not be persisted" })),
+        Effect.mapError(() => new VisitsIncrementError({ message: "visit not persisted" })),
         Effect.flatMap((rows) => {
           // The upsert returns the row on every success; anything else breaks
           // the statement's contract and is a defect, never a made-up total.
