@@ -5,12 +5,9 @@
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 import { PgLive } from "./Database.ts";
+import { resetData } from "./ResetData.ts";
 
-const program = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`DELETE FROM visits`;
-}).pipe(Effect.provide(PgLive));
+const program = resetData.pipe(Effect.provide(PgLive));
 
 NodeRuntime.runMain(program);
