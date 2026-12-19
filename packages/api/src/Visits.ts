@@ -31,7 +31,7 @@ export class Visits extends Context.Service<Visits, VisitsService>()("effectest/
         ON CONFLICT (id) DO UPDATE SET total = visits.total + 1
         RETURNING total
       `.pipe(
-        Effect.mapError(() => new VisitsIncrementError({ message: "visit not persisted" })),
+        Effect.mapError((error) => new VisitsIncrementError({ message: error.message })),
         Effect.flatMap((rows) => {
           // The upsert returns the row on every success; anything else breaks
           // the statement's contract and is a defect, never a made-up total.
