@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { migrate } from "./Migrations.ts";
 import { resetData } from "./ResetData.ts";
-import { visitsOnOwnDatabase } from "./TestDatabase.ts";
+import { VisitsOnOwnDatabase } from "./TestDatabase.ts";
 import { Visits } from "./Visits.ts";
 
 // Every test runs on a database created for it alone (see `TestDatabase.ts`),
@@ -21,7 +21,7 @@ describe("Visits.increment on a real Postgres", () => {
 
       const second = yield* visits.increment;
       assert.strictEqual(second, 2);
-    }).pipe(Effect.provide(visitsOnOwnDatabase())),
+    }).pipe(Effect.provide(VisitsOnOwnDatabase)),
   );
 
   it.effect("reset deletes the visits data, keeps the table and the next increment is 1", () =>
@@ -47,7 +47,7 @@ describe("Visits.increment on a real Postgres", () => {
 
       const afterReset = yield* visits.increment;
       assert.strictEqual(afterReset, 1);
-    }).pipe(Effect.provide(visitsOnOwnDatabase())),
+    }).pipe(Effect.provide(VisitsOnOwnDatabase)),
   );
 
   it.effect("10 parallel increments are all counted: the stored total is 10", () =>
@@ -62,7 +62,7 @@ describe("Visits.increment on a real Postgres", () => {
       );
       // Each increment answers the total it stored: 1 to 10, each exactly once.
       assert.deepStrictEqual(
-        [...totals].sort((a, b) => a - b),
+        totals.toSorted((a, b) => a - b),
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
       );
 
@@ -71,7 +71,7 @@ describe("Visits.increment on a real Postgres", () => {
       `;
       assert.strictEqual(Number(stored[0]?.total), 10);
       assert.strictEqual(yield* visits.total, 10);
-    }).pipe(Effect.provide(visitsOnOwnDatabase())),
+    }).pipe(Effect.provide(VisitsOnOwnDatabase)),
   );
 });
 
@@ -86,7 +86,7 @@ describe("Visits.total on a real Postgres", () => {
       assert.strictEqual(yield* visits.total, 1);
       assert.strictEqual(yield* visits.increment, 2);
       assert.strictEqual(yield* visits.total, 2);
-    }).pipe(Effect.provide(visitsOnOwnDatabase())),
+    }).pipe(Effect.provide(VisitsOnOwnDatabase)),
   );
 
   it.effect("counts nothing: two reads agree and the next increment is that total plus one", () =>
@@ -109,6 +109,6 @@ describe("Visits.total on a real Postgres", () => {
       assert.strictEqual(yield* visits.total, 0);
       const rows = yield* sql<{ readonly n: string | number }>`SELECT count(*) AS n FROM visits`;
       assert.strictEqual(Number(rows[0]?.n), 0);
-    }).pipe(Effect.provide(visitsOnOwnDatabase())),
+    }).pipe(Effect.provide(VisitsOnOwnDatabase)),
   );
 });

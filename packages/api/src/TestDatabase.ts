@@ -8,6 +8,7 @@ import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 import { inject } from "vitest";
 import { Visits } from "./Visits.ts";
 
@@ -35,9 +36,23 @@ export const createDatabase = Effect.gen(function* () {
 
 /**
  * The `Visits` service (and the `SqlClient` under it) on a database created
- * for one test. Each call builds a new layer, so no two tests share it.
+ * for one test. The database is created each time the layer is built, so no
+ * two tests share it.
  */
-export const visitsOnOwnDatabase = () =>
-  Layer.unwrap(
-    Effect.map(createDatabase, (url) => Visits.layer.pipe(Layer.provideMerge(pgAt(url)))),
-  );
+export const VisitsOnOwnDatabase = Layer.unwrap(
+  Effect.map(createDatabase, (url) => Visits.layer.pipe(Layer.provideMerge(pgAt(url)))),
+);
+
+/**
+ * The URL of a Postgres that does not answer: a free local port that the test
+ * reserves and then closes, so nothing listens on it and the connection is
+ * refused.
+ */
+export const unreachableUrl = Effect.callback<string>((resume) => {
+  const probe = createServer();
+  probe.listen(0, "127.0.0.1", () => {
+    const address = probe.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    probe.close(() => resume(Effect.succeed(`postgres://nobody:nothing@127.0.0.1:${port}/nowhere`)));
+  });
+});
