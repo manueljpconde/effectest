@@ -8,7 +8,7 @@ import { Visits, VisitsIncrementError, VisitsTotalError, type VisitsService } fr
 import { VisitsRoutes } from "./VisitsRoutes.ts";
 
 /** The real routes on a test server, over the given `Visits` implementation. */
-const serverOver = (visits: Layer.Layer<Visits>) =>
+const serverOver = <E>(visits: Layer.Layer<Visits, E>) =>
   HttpRouter.serve(VisitsRoutes).pipe(
     Layer.provide(visits),
     Layer.provideMerge(NodeHttpServer.layerTest),
@@ -17,7 +17,7 @@ const serverOver = (visits: Layer.Layer<Visits>) =>
 /** The real `Visits` SQL statements over a real `PgClient` connected to `url`. */
 const serverOnDatabase = (url: string) => serverOver(Visits.layer.pipe(Layer.provide(pgAt(url))));
 
-/** A request must be answered within this time: an unreachable Postgres never hangs it open-endedly. */
+/** An unreachable Postgres must not hang a request open-endedly: it is answered within this. */
 const ANSWER_BOUND = "3 seconds";
 
 describe("the visit routes over a stubbed Visits", () => {
@@ -98,7 +98,7 @@ describe("the visit routes over a stubbed Visits", () => {
 });
 
 describe("the visit routes on a real Postgres", () => {
-  it.effect("the total survives a restart of the API: a new server reads what the first stored", () =>
+  it.effect("the total survives a restart: a new server reads what the first stored", () =>
     Effect.gen(function* () {
       const url = yield* createDatabase;
       yield* migrate.pipe(Effect.provide(pgAt(url)));

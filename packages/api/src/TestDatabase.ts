@@ -53,6 +53,7 @@ export const unreachableUrl = Effect.callback<string>((resume) => {
   probe.listen(0, "127.0.0.1", () => {
     const address = probe.address();
     const port = typeof address === "object" && address !== null ? address.port : 0;
-    probe.close(() => resume(Effect.succeed(`postgres://nobody:nothing@127.0.0.1:${port}/nowhere`)));
+    const url = `postgres://nobody:nothing@127.0.0.1:${port}/nowhere`;
+    probe.close(() => resume(Effect.succeed(url)));
   });
 });
