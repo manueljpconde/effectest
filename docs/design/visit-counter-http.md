@@ -108,9 +108,12 @@ to it and no figure in this feature is a money amount (AC9.4). Nothing in this r
 - **Decision**: `packages/api/src/Server.ts` serves the visits routes together with the health route, and provides the
   `Visits` layer that the handlers require. `ServerLive` today provides `Database.layer` and `PgLive` but not
   `Visits.layer`; the build item adds `Visits.layer` (which only requires `SqlClient` from its context, already
-  provided by `PgLive`) and registers `VisitsRoutes` alongside `HealthRoutes` in `HttpRouter.serve`, so `GET /health`,
-  `POST /visits` and `GET /visits` are all served on the same `PORT` (default 8080). The server keeps starting even
-  when Postgres is down, exactly as it does now, so the two routes can answer 503 (discovery Q6, AC6.5).
+  provided by `PgLive`) and serves both route modules on one router by merging the two route layers,
+  `HttpRouter.serve(Layer.mergeAll(HealthRoutes, VisitsRoutes))` — `Layer.mergeAll` is the `effect` primitive that
+  combines two `HttpRouter.use` route layers into a single router, the pattern the `effect/http` server guide shows.
+  So `GET /health`, `POST /visits` and `GET /visits` are all served on the same `PORT` (default 8080), and `GET /health`
+  is unchanged (AC9.3). The server keeps starting even when Postgres is down, exactly as it does now, so the two
+  routes can answer 503 (discovery Q6, AC6.5).
 
 ## 5. The 503 behaviour when Postgres is unreachable
 
@@ -211,15 +214,55 @@ to it and no figure in this feature is a money amount (AC9.4). Nothing in this r
      integer literal `10`, and the 10 returned totals are the integers 1 to 10 each once (R4, AC4.1 to AC4.4). This
      runs on a real Postgres, not a mock, so the atomic statement's guarantee is what is exercised.
 
-- **Decision** (R5 restart): proven by review and by the single-store design, not by a process kill in a test. The
-  total's only source is the `visits` row (section 6); the proof's own harness also restarts the stack across runs
-  (`migrate.ts` is idempotent, `reset.ts` runs between checks), and the runtime check of section 9 runs the routes over
-  HTTP against a freshly started product. The build reviewer checks the routes introduce no in-process source of the
-  total.
+- **Decision** (R5 restart, AC5.1 to AC5.3): proven by a real test, not only by review. The test counts a known number
+  of visits on the test's own database, starts a new `Visits` instance — a second `Visits.layer` build and a second
+  route server over the same test database, standing in for the restarted API process — and reads the total back. In
+  `VisitsRoutes.test.ts`, on its own database (`inject("databaseUrl")`, migrated with the project's `migrate`):
 
-- **Decision** (R6 counts nothing): the 503 path never calls `increment` with a succeeding statement — the handler maps
-  the failed `increment`/`total` to 503 and invents no total — so nothing is counted. This is checked by review of the
-  error channel (as the earlier design did for AC2.5), and by the boundary test's item 4.
+  1. the first instance counts `n` visits — for example three `POST /visits`, reading `{"total": 1}`, `{"total": 2}`,
+     `{"total": 3}`;
+  2. the test then starts the second instance — a fresh `Visits.layer` and a fresh `HttpRouter.serve` of the same
+     routes, built from the same test database URL. `GET /visits` on it answers `{"total": 3}`, the total the first
+     instance stored (AC5.1: a new process on the same database reads the total from before the restart);
+  3. `POST /visits` on the second instance then answers `{"total": 4}` (AC5.2: the restart neither reset nor changed
+     the total; the next visit is `n + 1`).
+
+  Both instances run on the one test database, so the total the second reads is the `visits` row only — never process
+  memory, a file or a cache — which is also what AC5.3 (R8) requires. The single-store design of section 6 still
+  holds; this test exercises it with an executed test rather than leaving it to review.
+
+- **Decision** (R6 against a Postgres that does not answer, AC6.1 to AC6.6): proven by two real tests that run the real
+  `Visits` SQL statements and the real route handlers against a real `@effect/sql-pg` connection — never a test fake of
+  `Visits`. The boundary test's item 4 above (the provided `Visits` failing) stays as the unit check of the handler's
+  error mapping; these two tests exercise the real path.
+
+  Test 1 (down: 503 within the bound, process stays up): the test builds the routes with the real `Visits.layer` over a
+  real `PgClient` whose address is unreachable — a free local port the test reserves and then closes, so nothing
+  listens and the connection is refused, a Postgres that does not answer (assumption A9). It asserts:
+
+  - `POST /visits` answers `503` and `GET /visits` answers `503` (AC6.1, AC6.2), never a `200` with a made-up total
+    (AC6.4);
+  - each `503` arrives within the bounded time: the handler's 5-second `Effect.timeout` caps the wait, and the refused
+    connection fails well inside the 2-second connect timeout of `PgLive`, so the answer never hangs open-endedly
+    (AC6.6);
+  - the server stays up: a second request still answers (the process did not exit) (AC6.5).
+
+  Test 2 (counts nothing, recovers without a restart): the test drives one running route server through the outage and
+  back on the test's own database. It provides the `SqlClient`/`PgClient` through a layer whose target it can move
+  between the test's own database and the unreachable address between requests — the connection is opened per request,
+  the behaviour the existing `GET /health` and `PgLive` already rely on (assumption A7) — so the single server sees
+  "Postgres down" and then "Postgres back" with no restart. The test's sequence:
+
+  1. reachable: on the test's own database, seed a known total `n` — two `POST /visits`, reading `{"total": 1}` then
+     `{"total": 2}`;
+  2. down: move the target to the unreachable address; `POST /visits` answers `503`, `GET /visits` answers `503`;
+  3. back: move the target to the test's own database again. `GET /visits` answers `200` `{"total": 2}` — the total it
+     had before the failed `POST`, so the `503` `POST` counted nothing (AC6.3); the next `POST /visits` answers
+     `{"total": 3}` (AC6.3); and the same running server answered every request, so both routes recovered to `200`
+     without a restart of the API (AC6.5).
+
+  The switch is test-only wiring (for example an effect `Ref` holding the active target, read when a request opens its
+  connection); the product's `Visits`, the routes and `Server.ts` are unchanged.
 
 - **Decision** (R7, R8): R7 is proven by the build item's runtime check (section 9); R8 is proven by review (the routes
   write and read only the `visits` table through `Visits`, and no second store is introduced).
