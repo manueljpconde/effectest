@@ -1,5 +1,24 @@
 {
   "name": "effectest",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "is-number": "7.0.0"
+  },
+  "devDependencies": {
+    "effect": "4.1.7",
+    "@effect/platform-node": "4.1.7",
+    "@effect/sql-pg": "4.1.7",
+    "@effect/vitest": "4.1.7",
+    "@effect/tsgo": "0.74.1",
+    "@effect/language-service": "0.87.5",
+    "typescript": "7.0.2",
+    "@types/node": "26.6.6",
+    "@types/is-number": "7.0.5",
+    "vitest": "5.1.1",
+    "vite": "8.4.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "oxfmt": "0.80.0"
+  }
 }
