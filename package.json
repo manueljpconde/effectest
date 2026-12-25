@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "camelcase": "8.0.0",
     "is-number": "7.0.0"
   },
   "devDependencies": {
